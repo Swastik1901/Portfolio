@@ -46,7 +46,7 @@ The chase camera follows the car. Steering is damped for smoother input. Acceler
 
 The scene uses the supplied modular environment and BMW GLB models, a red sky, warm sand colored ground and perimeter walls, instanced clouds, and a directional sun with shadows. The renderer is capped at device pixel ratio 1 and uses a compact shadow map to keep the scene responsive.
 
-The loading screen uses a Japanese inspired seal and wave pattern. The supplied piano track plays in a loop at 30% volume after browser input unlocks audio. A speed-responsive engine tone is generated locally with the Web Audio API and peaks at 25% gain. Drift adds a quiet procedural tire scrub effect. Browsers may require a click or key press before audio can play.
+The loading screen uses a Japanese inspired seal and wave pattern. The supplied piano track plays in a loop at 30% volume after browser input unlocks audio. A speed-responsive engine tone is generated locally with the Web Audio API and peaks at 25% gain. Holding Space while steering plays the supplied `public/assets/drift-skid.mp3` effect at up to 40% volume. Tire mark buffers reset at the start of each drift, so a new drift begins under the car instead of connecting to the previous session. Browsers may require a click or key press before audio can play.
 
 ## Project structure
 
@@ -59,4 +59,4 @@ src/
 public/assets/     GLB models, audio, and project preview assets
 ```
 
-The 3D models, piano audio, and RetinaVision preview in `public/assets` were provided for this project. Keep their source and licensing details with the assets when redistributing the portfolio.
+The 3D models, piano audio, drift effect, and RetinaVision preview in `public/assets` were provided for this project. Keep their source and licensing details with the assets when redistributing the portfolio.

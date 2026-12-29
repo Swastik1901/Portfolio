@@ -215,11 +215,25 @@ function TireTrails({ car, drifting }) {
   const points = useRef([[], []])
   const wheelPosition = useMemo(() => new THREE.Vector3(), [])
   const lastSample = useRef(0)
+  const wasDrifting = useRef(false)
 
   useEffect(() => () => geometries.forEach((geometry) => geometry.dispose()), [geometries])
 
   useFrame((state) => {
-    if (!car.current || !drifting.current || state.clock.elapsedTime - lastSample.current < .045) return
+    if (!car.current) return
+    if (!drifting.current) {
+      wasDrifting.current = false
+      return
+    }
+    // Each handbrake pull starts a fresh pair of tire marks at the car's
+    // current position instead of joining the last drift's cached points.
+    if (!wasDrifting.current) {
+      wasDrifting.current = true
+      points.current.forEach((track) => { track.length = 0 })
+      geometries.forEach((geometry) => geometry.setDrawRange(0, 0))
+      lastSample.current = -Infinity
+    }
+    if (state.clock.elapsedTime - lastSample.current < .045) return
     lastSample.current = state.clock.elapsedTime
     for (let side = 0; side < 2; side++) {
       wheelPosition.set(side === 0 ? -.706 : .706, .045, -1.116)
@@ -272,6 +286,7 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
   const drifting = useRef(false)
   const body = useRef(null)
   const engineAudio = useRef(null)
+  const skidAudio = useRef(null)
   const { camera } = useThree()
   const target = useMemo(() => new THREE.Vector3(), [])
   const cameraTarget = useMemo(() => new THREE.Vector3(), [])
@@ -280,28 +295,29 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
   const cameraLift = useMemo(() => new THREE.Vector3(0, 1.25, 0), [])
 
   useEffect(() => {
+    const skid = new Audio('/assets/drift-skid.mp3')
+    skid.loop = true
+    skid.volume = 0
+    skid.preload = 'auto'
+    skidAudio.current = skid
+    const startSkidOnGesture = (event) => {
+      if (event.code === 'Space' && skid.paused) skid.play().catch(() => {})
+    }
+    window.addEventListener('keydown', startSkidOnGesture)
+
     const AudioContextClass = window.AudioContext || window.webkitAudioContext
-    if (!AudioContextClass) return
+    if (!AudioContextClass) {
+      return () => {
+        window.removeEventListener('keydown', startSkidOnGesture)
+        skid.pause()
+        skidAudio.current = null
+      }
+    }
     const context = new AudioContextClass()
     const oscillator = context.createOscillator()
     const sub = context.createOscillator()
     const filter = context.createBiquadFilter()
     const gain = context.createGain()
-    const skidNoise = context.createBufferSource()
-    const skidTone = context.createOscillator()
-    const skidFilter = context.createBiquadFilter()
-    const skidGain = context.createGain()
-    const noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate)
-    const noise = noiseBuffer.getChannelData(0)
-    for (let index = 0; index < noise.length; index++) noise[index] = Math.random() * 2 - 1
-    skidNoise.buffer = noiseBuffer
-    skidNoise.loop = true
-    skidTone.type = 'triangle'
-    skidTone.frequency.value = 920
-    skidFilter.type = 'bandpass'
-    skidFilter.frequency.value = 1250
-    skidFilter.Q.value = .7
-    skidGain.gain.value = 0
     oscillator.type = 'sawtooth'
     sub.type = 'sine'
     filter.type = 'lowpass'
@@ -311,26 +327,21 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     sub.connect(filter)
     filter.connect(gain)
     gain.connect(context.destination)
-    skidNoise.connect(skidFilter)
-    skidTone.connect(skidFilter)
-    skidFilter.connect(skidGain)
-    skidGain.connect(context.destination)
     oscillator.start()
     sub.start()
-    skidNoise.start()
-    skidTone.start()
-    engineAudio.current = { context, oscillator, sub, filter, gain, skidFilter, skidGain }
+    engineAudio.current = { context, oscillator, sub, filter, gain }
     const resume = () => { if (context.state === 'suspended') context.resume().catch(() => {}) }
     window.addEventListener('keydown', resume)
     window.addEventListener('pointerdown', resume)
     return () => {
       window.removeEventListener('keydown', resume)
       window.removeEventListener('pointerdown', resume)
+      window.removeEventListener('keydown', startSkidOnGesture)
       engineAudio.current = null
       oscillator.stop()
       sub.stop()
-      skidNoise.stop()
-      skidTone.stop()
+      skid.pause()
+      skidAudio.current = null
       context.close().catch(() => {})
     }
   }, [])
@@ -347,6 +358,16 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     const speedFactor = THREE.MathUtils.clamp(velocity.current.length() / 5, .24, 1)
     const driftingNow = pressed('Space') && Math.abs(steering.current) > .22 && velocity.current.length() > 4.2
     drifting.current = driftingNow
+    const skid = skidAudio.current
+    if (skid) {
+      if (driftingNow && skid.paused) skid.play().catch(() => {})
+      const skidVolume = driftingNow ? .4 : 0
+      skid.volume = THREE.MathUtils.damp(skid.volume, skidVolume, driftingNow ? 6 : 9, dt)
+      if (!pressed('Space') && !driftingNow && skid.volume < .01 && !skid.paused) {
+        skid.pause()
+        skid.currentTime = 0
+      }
+    }
     if (Math.abs(steering.current) > .01) heading.current += steering.current * dt * .82 * speedFactor * Math.sign(forward || 1)
     if (forward && !hasStarted.current) {
       hasStarted.current = true
@@ -364,7 +385,7 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     velocity.current.z = direction.z * along + lateralZ * grip
     velocity.current.clampLength(0, topSpeed)
     if (engineAudio.current?.context.state === 'running') {
-      const { oscillator, sub, filter, gain, skidFilter, skidGain } = engineAudio.current
+      const { oscillator, sub, filter, gain } = engineAudio.current
       const speed = velocity.current.length()
       const rpm = 46 + speed * 14
       oscillator.frequency.value = rpm
@@ -372,9 +393,6 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
       filter.frequency.value = 250 + speed * 72
       const engineVolume = speed > .12 ? Math.min(speed / 8, 1) * .25 : 0
       gain.gain.value += (engineVolume - gain.gain.value) * (1 - Math.exp(-5 * dt))
-      skidFilter.frequency.value = 1050 + speed * 42 + Math.abs(steering.current) * 260
-      const skidVolume = driftingNow ? .17 : 0
-      skidGain.gain.value += (skidVolume - skidGain.gain.value) * (1 - Math.exp(-9 * dt))
     }
     target.copy(car.current.position).addScaledVector(velocity.current, dt)
     const insideBox = (position, box) => position.x > box.min.x - carRadius && position.x < box.max.x + carRadius && position.z > box.min.z - carRadius && position.z < box.max.z + carRadius
