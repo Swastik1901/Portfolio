@@ -1,0 +1,99 @@
+.world-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background-color: #a92b3f;
+  background-image:
+    repeating-radial-gradient(ellipse at 50% 112%, transparent 0 17px, #f6e6c51b 18px 19px, transparent 20px 38px),
+    radial-gradient(ellipse at 50% 40%, #c45a4b 0%, #ad3042 56%, #7c2030 100%);
+  color: #f8f1e6;
+  opacity: 1;
+  transition: opacity .58s ease, visibility .58s ease;
+}
+
+.world-loading.is-exiting {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-content {
+  display: grid;
+  justify-items: center;
+  gap: .75rem;
+  text-align: center;
+  animation: loading-arrive .8s cubic-bezier(.2,.7,.2,1) both;
+}
+
+.loading-seal {
+  width: 76px;
+  height: 76px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #f8f1e6a6;
+  outline: 1px solid #f8f1e64a;
+  outline-offset: 5px;
+  border-radius: 50%;
+  color: #f8f1e6;
+  font: 1.9rem 'Noto Serif JP', serif;
+  box-shadow: 0 0 42px #f5dca51f, inset 0 0 24px #f5dca514;
+}
+
+.loading-japanese {
+  margin: .8rem 0 0;
+  color: #f5dfb6;
+  font: 500 1.05rem 'Noto Serif JP', serif;
+  letter-spacing: .18em;
+}
+
+.loading-caption {
+  margin: 0;
+  font-size: .61rem;
+  font-weight: 600;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+
+.loading-rule {
+  width: 156px;
+  height: 1px;
+  margin-top: .55rem;
+  overflow: hidden;
+  background: #f8f1e645;
+}
+
+.loading-rule i {
+  display: block;
+  width: 38%;
+  height: 100%;
+  background: #f8e1b4;
+  animation: loading-sweep 1.15s ease-in-out infinite;
+}
+
+.world-hint .drift-separator,
+.world-hint .drift-hint {
+  display: inline;
+}
+
+@keyframes loading-sweep {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(375%); }
+}
+
+@keyframes loading-arrive {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 700px) {
+  .world-hint .drift-separator,
+  .world-hint .drift-hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-content { animation: none; }
+  .loading-rule i { animation-duration: 2.5s; }
+}

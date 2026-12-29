@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, Github, Linkedin, Mail, X } from 'lucide-react'
+import './loading.css'
 
 const Scene = lazy(() => import('./three/Scene'))
 
@@ -92,6 +93,17 @@ function BackgroundMusic() {
   return <audio ref={audioRef} src="/assets/japanese-piano.mp3" loop preload="auto" />
 }
 
+function WorldLoading({ exiting = false }) {
+  return <div className={`world-loading${exiting ? ' is-exiting' : ''}`} role="status" aria-live="polite">
+    <div className="loading-content">
+      <span className="loading-seal">道</span>
+      <p className="loading-japanese">旅のはじまり</p>
+      <p className="loading-caption">Preparing the island</p>
+      <span className="loading-rule" aria-hidden="true"><i /></span>
+    </div>
+  </div>
+}
+
 function ParticleDisintegration({ active, titleRef, subtitleRef }) {
   const canvasRef = useRef(null)
   useEffect(() => {
@@ -166,10 +178,13 @@ export default function App() {
   const [active, setActive] = useState(null)
   const [boundaryHint, setBoundaryHint] = useState(false)
   const [driveStarted, setDriveStarted] = useState(false)
+  const [sceneReady, setSceneReady] = useState(false)
+  const [loadingPhase, setLoadingPhase] = useState('visible')
   const titleRef = useRef(null)
   const subtitleRef = useRef(null)
   const controls = useRef(new Set())
   const mobileKeys = useRef(new Set())
+  const loadingStarted = useRef(performance.now())
 
   useEffect(() => {
     const down = (event) => {
@@ -188,10 +203,25 @@ export default function App() {
     return () => window.clearTimeout(timeout)
   }, [boundaryHint])
 
+  useEffect(() => {
+    if (!sceneReady) return
+    const remaining = Math.max(0, 1450 - (performance.now() - loadingStarted.current))
+    let finishTimer
+    const exitTimer = window.setTimeout(() => {
+      setLoadingPhase('exiting')
+      finishTimer = window.setTimeout(() => setLoadingPhase('hidden'), 580)
+    }, remaining)
+    return () => {
+      window.clearTimeout(exitTimer)
+      window.clearTimeout(finishTimer)
+    }
+  }, [sceneReady])
+
   return <main className="drive-world">
-    <Suspense fallback={<div className="world-loading"><span className="loading-seal">道</span><p>Preparing the island…</p></div>}>
-      <Scene controls={controls} mobileKeys={mobileKeys} onStop={(id) => setActive(id)} onBoundary={() => setBoundaryHint(true)} onDriveStart={() => setDriveStarted(true)} />
+    <Suspense fallback={null}>
+      <Scene controls={controls} mobileKeys={mobileKeys} onReady={setSceneReady} onStop={(id) => setActive(id)} onBoundary={() => setBoundaryHint(true)} onDriveStart={() => setDriveStarted(true)} />
     </Suspense>
+    {loadingPhase !== 'hidden' && <WorldLoading exiting={loadingPhase === 'exiting'} />}
     <BackgroundMusic />
     <header className="world-header">
       <a className="world-brand" href="#top" onClick={(event) => event.preventDefault()}><small>THE ISLAND JOURNEY</small></a>
@@ -199,7 +229,7 @@ export default function App() {
     </header>
     <div className={`world-title${driveStarted ? ' has-disintegrated' : ''}`}><span>ようこそ · WELCOME</span><h1 ref={titleRef}>Find your<br />own way.</h1><p ref={subtitleRef}>Drive through my work, one stop at a time.</p></div>
     <ParticleDisintegration active={driveStarted} titleRef={titleRef} subtitleRef={subtitleRef} />
-    <div className="world-hint"><span className="hint-key">W</span><span className="hint-key">A</span><span className="hint-key">S</span><span className="hint-key">D</span><span>to drive</span><b>·</b><span>click a sign to explore</span></div>
+    <div className="world-hint"><span className="hint-key">W</span><span className="hint-key">A</span><span className="hint-key">S</span><span className="hint-key">D</span><span>to drive</span><b>·</b><span>click a sign to explore</span><b className="drift-separator">·</b><span className="drift-hint">SPACE + steer to drift</span></div>
     {boundaryHint && <div className="boundary-hint">Something is in the way. Turn to find another path.</div>}
     <div className="mobile-controls" aria-label="Driving controls">
       <DriveButton label="Turn left" keyName="ArrowLeft" mobileKeys={mobileKeys}>‹</DriveButton>

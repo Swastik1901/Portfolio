@@ -7,6 +7,7 @@ const bounds = { minX: -48, maxX: 28, minZ: -49, maxZ: 49 }
 const carRadius = 0.92
 const perimeterHeight = 8
 const topSpeed = 9.4 // about 34 km/h when one scene unit represents one metre
+const maxTireMarkPoints = 520
 
 const stops = [
   { id: 'about', title: 'About Swastik', kanji: '道', position: [14, 7, 43], color: '#d95748' },
@@ -196,6 +197,69 @@ function ParticleCard({ color, title, kanji, entering }) {
   return <canvas ref={canvasRef} className="hotspot-particles" aria-hidden="true" />
 }
 
+function makeTireMarkGeometry() {
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(maxTireMarkPoints * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage))
+  const indices = new Uint16Array((maxTireMarkPoints - 1) * 6)
+  for (let index = 0; index < maxTireMarkPoints - 1; index++) {
+    const vertex = index * 2
+    indices.set([vertex, vertex + 1, vertex + 2, vertex + 1, vertex + 3, vertex + 2], index * 6)
+  }
+  geometry.setIndex(new THREE.BufferAttribute(indices, 1))
+  geometry.setDrawRange(0, 0)
+  return geometry
+}
+
+function TireTrails({ car, drifting }) {
+  const geometries = useMemo(() => [makeTireMarkGeometry(), makeTireMarkGeometry()], [])
+  const points = useRef([[], []])
+  const wheelPosition = useMemo(() => new THREE.Vector3(), [])
+  const lastSample = useRef(0)
+
+  useEffect(() => () => geometries.forEach((geometry) => geometry.dispose()), [geometries])
+
+  useFrame((state) => {
+    if (!car.current || !drifting.current || state.clock.elapsedTime - lastSample.current < .045) return
+    lastSample.current = state.clock.elapsedTime
+    for (let side = 0; side < 2; side++) {
+      wheelPosition.set(side === 0 ? -.706 : .706, .045, -1.116)
+      car.current.localToWorld(wheelPosition)
+      const track = points.current[side]
+      if (track.length && track[track.length - 1].distanceToSquared(wheelPosition) < .012) continue
+      track.push(wheelPosition.clone())
+      if (track.length > maxTireMarkPoints) track.shift()
+
+      const geometry = geometries[side]
+      const positions = geometry.attributes.position.array
+      for (let index = 0; index < track.length; index++) {
+        const point = track[index]
+        const previous = track[Math.max(0, index - 1)]
+        const next = track[Math.min(track.length - 1, index + 1)]
+        const dx = next.x - previous.x
+        const dz = next.z - previous.z
+        const length = Math.hypot(dx, dz) || 1
+        const halfWidthX = dz / length * .065
+        const halfWidthZ = -dx / length * .065
+        const offset = index * 6
+        positions[offset] = point.x + halfWidthX
+        positions[offset + 1] = point.y
+        positions[offset + 2] = point.z + halfWidthZ
+        positions[offset + 3] = point.x - halfWidthX
+        positions[offset + 4] = point.y
+        positions[offset + 5] = point.z - halfWidthZ
+      }
+      geometry.attributes.position.needsUpdate = true
+      geometry.setDrawRange(0, Math.max(0, (track.length - 1) * 6))
+    }
+  })
+
+  return <group>
+    {geometries.map((geometry, index) => <mesh key={index} geometry={geometry} frustumCulled={false} renderOrder={2}>
+      <meshBasicMaterial color="#171210" transparent opacity={.76} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>)}
+  </group>
+}
+
 function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collisionBoxes, carRef }) {
   const vehicle = useGLTF('/assets/1973-bmw-2002-turbo.glb')
   const localCar = useRef(null)
@@ -205,6 +269,7 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
   const steering = useRef(0)
   const hasStarted = useRef(false)
   const impact = useRef(0)
+  const drifting = useRef(false)
   const body = useRef(null)
   const engineAudio = useRef(null)
   const { camera } = useThree()
@@ -222,6 +287,21 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     const sub = context.createOscillator()
     const filter = context.createBiquadFilter()
     const gain = context.createGain()
+    const skidNoise = context.createBufferSource()
+    const skidTone = context.createOscillator()
+    const skidFilter = context.createBiquadFilter()
+    const skidGain = context.createGain()
+    const noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate)
+    const noise = noiseBuffer.getChannelData(0)
+    for (let index = 0; index < noise.length; index++) noise[index] = Math.random() * 2 - 1
+    skidNoise.buffer = noiseBuffer
+    skidNoise.loop = true
+    skidTone.type = 'triangle'
+    skidTone.frequency.value = 920
+    skidFilter.type = 'bandpass'
+    skidFilter.frequency.value = 1250
+    skidFilter.Q.value = .7
+    skidGain.gain.value = 0
     oscillator.type = 'sawtooth'
     sub.type = 'sine'
     filter.type = 'lowpass'
@@ -231,9 +311,15 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     sub.connect(filter)
     filter.connect(gain)
     gain.connect(context.destination)
+    skidNoise.connect(skidFilter)
+    skidTone.connect(skidFilter)
+    skidFilter.connect(skidGain)
+    skidGain.connect(context.destination)
     oscillator.start()
     sub.start()
-    engineAudio.current = { context, oscillator, sub, filter, gain }
+    skidNoise.start()
+    skidTone.start()
+    engineAudio.current = { context, oscillator, sub, filter, gain, skidFilter, skidGain }
     const resume = () => { if (context.state === 'suspended') context.resume().catch(() => {}) }
     window.addEventListener('keydown', resume)
     window.addEventListener('pointerdown', resume)
@@ -243,6 +329,8 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
       engineAudio.current = null
       oscillator.stop()
       sub.stop()
+      skidNoise.stop()
+      skidTone.stop()
       context.close().catch(() => {})
     }
   }, [])
@@ -250,16 +338,6 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
   useFrame((_, delta) => {
     if (!car.current) return
     const dt = Math.min(delta, .04)
-    if (engineAudio.current?.context.state === 'running') {
-      const { context, oscillator, sub, filter, gain } = engineAudio.current
-      const speed = velocity.current.length()
-      const rpm = 46 + speed * 14
-      oscillator.frequency.value = rpm
-      sub.frequency.value = rpm * .5
-      filter.frequency.value = 250 + speed * 72
-      const targetGain = speed > .12 ? Math.min(speed / 8, 1) * .4 : 0
-      gain.gain.value += (targetGain - gain.gain.value) * (1 - Math.exp(-5 * dt))
-    }
     const pressed = (key) => controls.current.has(key) || mobileKeys.current.has(key)
     const forward = Number(pressed('KeyW') || pressed('ArrowUp')) - Number(pressed('KeyS') || pressed('ArrowDown'))
     // Looking forward along +Z from behind, screen-right maps to world -X.
@@ -267,6 +345,8 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     const fast = pressed('ShiftLeft') || pressed('ShiftRight')
     steering.current = THREE.MathUtils.damp(steering.current, turn, 2.25, dt)
     const speedFactor = THREE.MathUtils.clamp(velocity.current.length() / 5, .24, 1)
+    const driftingNow = pressed('Space') && Math.abs(steering.current) > .22 && velocity.current.length() > 4.2
+    drifting.current = driftingNow
     if (Math.abs(steering.current) > .01) heading.current += steering.current * dt * .82 * speedFactor * Math.sign(forward || 1)
     if (forward && !hasStarted.current) {
       hasStarted.current = true
@@ -276,7 +356,26 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
     if (forward) velocity.current.addScaledVector(direction, forward * (fast ? 18 : 14) * dt)
     // Let the car build speed quickly under throttle, then coast down smoothly.
     velocity.current.multiplyScalar(Math.exp(-(forward ? .9 : 1.8) * dt))
+    const along = velocity.current.dot(direction)
+    const lateralX = velocity.current.x - direction.x * along
+    const lateralZ = velocity.current.z - direction.z * along
+    const grip = Math.exp(-(driftingNow ? .18 : 3.5) * dt)
+    velocity.current.x = direction.x * along + lateralX * grip
+    velocity.current.z = direction.z * along + lateralZ * grip
     velocity.current.clampLength(0, topSpeed)
+    if (engineAudio.current?.context.state === 'running') {
+      const { oscillator, sub, filter, gain, skidFilter, skidGain } = engineAudio.current
+      const speed = velocity.current.length()
+      const rpm = 46 + speed * 14
+      oscillator.frequency.value = rpm
+      sub.frequency.value = rpm * .5
+      filter.frequency.value = 250 + speed * 72
+      const engineVolume = speed > .12 ? Math.min(speed / 8, 1) * .25 : 0
+      gain.gain.value += (engineVolume - gain.gain.value) * (1 - Math.exp(-5 * dt))
+      skidFilter.frequency.value = 1050 + speed * 42 + Math.abs(steering.current) * 260
+      const skidVolume = driftingNow ? .17 : 0
+      skidGain.gain.value += (skidVolume - skidGain.gain.value) * (1 - Math.exp(-9 * dt))
+    }
     target.copy(car.current.position).addScaledVector(velocity.current, dt)
     const insideBox = (position, box) => position.x > box.min.x - carRadius && position.x < box.max.x + carRadius && position.z > box.min.z - carRadius && position.z < box.max.z + carRadius
     const outside = target.x < bounds.minX + carRadius || target.x > bounds.maxX - carRadius || target.z < bounds.minZ + carRadius || target.z > bounds.maxZ - carRadius
@@ -311,10 +410,13 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
 
   })
 
-  return <group ref={car} position={[-4, 0, -43]}><BMW scene={vehicle.scene} bodyRef={body} steering={steering} velocity={velocity} heading={heading} /></group>
+  return <>
+    <group ref={car} position={[-4, 0, -43]}><BMW scene={vehicle.scene} bodyRef={body} steering={steering} velocity={velocity} heading={heading} /></group>
+    <TireTrails car={car} drifting={drifting} />
+  </>
 }
 
-function World({ controls, mobileKeys, onStop, onBoundary, onDriveStart }) {
+function World({ controls, mobileKeys, onStop, onBoundary, onDriveStart, onReady }) {
   const environment = useGLTF('/assets/japanese-roman-environment.glb')
   const collisionBoxes = useRef([])
   const car = useRef(null)
@@ -377,7 +479,8 @@ function World({ controls, mobileKeys, onStop, onBoundary, onDriveStart }) {
       const extension = environment.scene.getObjectByName(name)
       if (extension) extension.visible = false
     })
-  }, [environment.scene])
+    onReady(true)
+  }, [environment.scene, onReady])
   const wallColor = '#d9c49c'
   return <>
     <color attach="background" args={['#b85b4c']} />
@@ -401,9 +504,9 @@ function World({ controls, mobileKeys, onStop, onBoundary, onDriveStart }) {
   </>
 }
 
-export default function Scene({ controls, mobileKeys, onStop, onBoundary, onDriveStart }) {
+export default function Scene({ controls, mobileKeys, onStop, onBoundary, onDriveStart, onReady }) {
   return <Canvas shadows={{ type: THREE.PCFSoftShadowMap }} dpr={[1, 1]} camera={{ position: [0, 7, -54], fov: 54, near: .1, far: 240 }} gl={{ antialias: true, powerPreference: 'high-performance' }}>
-    <Suspense fallback={null}><World controls={controls} mobileKeys={mobileKeys} onStop={onStop} onBoundary={onBoundary} onDriveStart={onDriveStart} /></Suspense>
+    <Suspense fallback={null}><World controls={controls} mobileKeys={mobileKeys} onStop={onStop} onBoundary={onBoundary} onDriveStart={onDriveStart} onReady={onReady} /></Suspense>
   </Canvas>
 }
 

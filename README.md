@@ -35,7 +35,8 @@ npm run preview
 - **W / S**: drive forward / reverse
 - **A / D**: steer left / right
 - **Arrow keys**: the same driving controls
-- **Shift**: increase the driving speed
+- **Shift**: stronger acceleration (same speed limit)
+- **Hold Space while steering above 15 km/h**: handbrake drift, tire scrub, and dark tire marks
 - **Touch controls**: shown on narrow screens
 - Drive near a floating journey sign and click it to open its panel.
 
@@ -45,7 +46,7 @@ The chase camera follows the car. Steering is damped for smoother input. Acceler
 
 The scene uses the supplied modular environment and BMW GLB models, a red sky, warm sand colored ground and perimeter walls, instanced clouds, and a directional sun with shadows. The renderer is capped at device pixel ratio 1 and uses a compact shadow map to keep the scene responsive.
 
-The supplied Japanese piano track plays in a loop at 30% volume after browser input unlocks audio. A speed-responsive engine tone is generated locally with the Web Audio API and peaks at 40% gain. Browsers may require a click or key press before either audio source can play.
+The loading screen uses a Japanese inspired seal and wave pattern. The supplied piano track plays in a loop at 30% volume after browser input unlocks audio. A speed-responsive engine tone is generated locally with the Web Audio API and peaks at 25% gain. Drift adds a quiet procedural tire scrub effect. Browsers may require a click or key press before audio can play.
 
 ## Project structure
 
