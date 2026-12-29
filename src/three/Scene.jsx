@@ -6,7 +6,7 @@ import * as THREE from 'three'
 const bounds = { minX: -48, maxX: 28, minZ: -49, maxZ: 49 }
 const carRadius = 0.92
 const perimeterHeight = 8
-const topSpeed = 9.4 // about 34 km/h when one scene unit represents one metre
+const topSpeed = 13.9 // about 50 km/h when one scene unit represents one metre
 const maxTireMarkPoints = 520
 
 const stops = [

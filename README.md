@@ -40,7 +40,7 @@ npm run preview
 - **Touch controls**: shown on narrow screens
 - Drive near a floating journey sign and click it to open its panel.
 
-The chase camera follows the car. Steering is damped for smoother input. Acceleration is responsive and the speed is capped at about 34 km/h, assuming one scene unit is one metre. House, fence, wall, and island perimeter colliders stop the car; trees are intentionally pass-through. Collisions slow and bounce the car without damaging it. The front wheels pivot around their individual axle centers and roll with vehicle speed.
+The chase camera follows the car. Steering is damped for smoother input. Acceleration is responsive and the speed is capped at about 50 km/h, assuming one scene unit is one metre. House, fence, wall, and island perimeter colliders stop the car; trees are intentionally pass-through. Collisions slow and bounce the car without damaging it. The front wheels pivot around their individual axle centers and roll with vehicle speed.
 
 ## Scene and audio
 
