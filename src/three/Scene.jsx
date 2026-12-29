@@ -6,6 +6,7 @@ import * as THREE from 'three'
 const bounds = { minX: -48, maxX: 28, minZ: -49, maxZ: 49 }
 const carRadius = 0.92
 const perimeterHeight = 8
+const topSpeed = 9.4 // about 34 km/h when one scene unit represents one metre
 
 const stops = [
   { id: 'about', title: 'About Swastik', kanji: '道', position: [14, 7, 43], color: '#d95748' },
@@ -272,9 +273,10 @@ function Driver({ controls, mobileKeys, onStop, onBoundary, onDriveStart, collis
       onDriveStart()
     }
     direction.set(Math.sin(heading.current), 0, Math.cos(heading.current))
-    if (forward) velocity.current.addScaledVector(direction, forward * (fast ? 19 : 12) * dt)
-    velocity.current.multiplyScalar(Math.exp(-2.9 * dt))
-    velocity.current.clampLength(0, fast ? 12 : 8)
+    if (forward) velocity.current.addScaledVector(direction, forward * (fast ? 18 : 14) * dt)
+    // Let the car build speed quickly under throttle, then coast down smoothly.
+    velocity.current.multiplyScalar(Math.exp(-(forward ? .9 : 1.8) * dt))
+    velocity.current.clampLength(0, topSpeed)
     target.copy(car.current.position).addScaledVector(velocity.current, dt)
     const insideBox = (position, box) => position.x > box.min.x - carRadius && position.x < box.max.x + carRadius && position.z > box.min.z - carRadius && position.z < box.max.z + carRadius
     const outside = target.x < bounds.minX + carRadius || target.x > bounds.maxX - carRadius || target.z < bounds.minZ + carRadius || target.z > bounds.maxZ - carRadius
